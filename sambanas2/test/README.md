@@ -111,21 +111,6 @@ Unit test for the SRAT_ARGS flag detection logic in `srat/run`.
 ./test-srat-args-flags.sh
 ```
 
-### Bashio Cache Test (`test-bashio-cache.sh`)
-
-Static regression check for stale bashio API caches.
-
-**What it tests:**
-- The `Dockerfile` removes `/tmp/.bashio` at build time
-- A single `bashio-cache` oneshot flushes caches before services read Supervisor data
-- `check-protection-mode`, `check-srat-update`, `clean-config`, `factory-reset`, `init-smbd`, and `modprobe` depend on it
-- No service flushes caches locally, avoiding the parallel `rm -rf /tmp/.bashio` startup race
-
-**Run it:**
-```bash
-./test-bashio-cache.sh
-```
-
 ### `buildLocal.sh`
 Builds the add-on container image locally for testing.
 
@@ -151,9 +136,6 @@ To run all tests:
 
 # SRAT args flag detection unit test
 ./test-srat-args-flags.sh
-
-# Bashio cache regression check
-./test-bashio-cache.sh
 ```
 
 ## CI/CD Integration
