@@ -1,0 +1,6 @@
+---
+# Applied by .github/scripts/apply-devrelease-overrides.sh after a master rebase.
+# Stable releases strip these options; devrelease builds must keep them.
+overrides:
+  - path: schema.srat_update_channel
+    value: "list(none|release|prerelease|develop)?"

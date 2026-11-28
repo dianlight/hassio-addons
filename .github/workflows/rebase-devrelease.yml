@@ -157,7 +157,10 @@ jobs:
 
           echo "Attempting: git rebase origin/${SOURCE_BRANCH}"
           if git rebase "origin/${SOURCE_BRANCH}"; then
-            echo "Rebase succeeded, pushing with lease..."
+            echo "Rebase succeeded, restoring devrelease-only options..."
+            ADDON="${TARGET_BRANCH#devrelease/}"
+            bash .github/scripts/apply-devrelease-overrides.sh "$ADDON"
+            echo "Pushing with lease..."
             # Workspace-local tmp (opencode CLI denies /tmp as external_directory).
             REBASE_TMP="${GITHUB_WORKSPACE}/.rebase-tmp"
             mkdir -p "${REBASE_TMP}"
@@ -226,6 +229,8 @@ jobs:
           print(f"git rebase origin/{source}")
           print(f"git push --force-with-lease origin {target}")
           print("```")
+          print("")
+          print("If the addon has `.devrelease-overrides.yaml`, run `bash .github/scripts/apply-devrelease-overrides.sh %s` before pushing to keep devrelease-only options." % addon)
           print("")
           print(f"This issue can be closed once `{target}` contains `origin/{source}`.")
           PYEOF
@@ -380,6 +385,8 @@ jobs:
           print(f"git push --force-with-lease origin {target}")
           print("```")
           print("")
+          print("If the addon has `.devrelease-overrides.yaml`, run `bash .github/scripts/apply-devrelease-overrides.sh %s` before pushing to keep devrelease-only options." % addon)
+          print("")
           print(f"This issue can be closed once `{target}` contains `origin/{source}`.")
           PYEOF
 
@@ -470,6 +477,7 @@ jobs:
           git rebase origin/${SOURCE_BRANCH}
           # resolve conflicts, keeping the devrelease-specific changes, then:
           git rebase --continue
+          bash .github/scripts/apply-devrelease-overrides.sh ${ADDON}
           git push --force-with-lease origin ${TARGET_BRANCH}
           \`\`\`"
           echo "::notice::In-addon conflicts - left #${ISSUE_NUMBER} open for manual sync."
@@ -549,8 +557,9 @@ jobs:
           print(f"1. `git rebase origin/{source}` to reproduce the conflicts (workspace is already on `{target}`, reset to `origin/{target}`).")
           print(f"2. Resolve each conflicted file by understanding both sides. For generic files outside the addon directory, prefer `origin/{source}` unless that would clearly drop devrelease intent. Never invent behavior; preserve devrelease-specific changes.")
           print("3. `git add` the resolved files and `git rebase --continue` until the rebase is clean.")
-          print(f"4. Verify with `git merge-base --is-ancestor origin/{source} HEAD`.")
-          print(f"5. Only then `git push --force-with-lease origin {target}`.")
+          print(f"4. If `{addon}/.devrelease-overrides.yaml` exists, run `bash .github/scripts/apply-devrelease-overrides.sh {addon}` to restore devrelease-only options stripped by master (it commits only when the config changed).")
+          print(f"5. Verify with `git merge-base --is-ancestor origin/{source} HEAD`.")
+          print(f"6. Only then `git push --force-with-lease origin {target}`.")
           print("")
           print("FILESYSTEM SCOPE (binding):")
           print("- NEVER read from, write to, or create files under `/tmp` (the tool sandbox denies it as external_directory and the run fails).")
@@ -652,6 +661,7 @@ jobs:
             git rebase origin/${SOURCE_BRANCH}
             # resolve conflicts, keeping the devrelease-specific changes, then:
             git rebase --continue
+            bash .github/scripts/apply-devrelease-overrides.sh ${ADDON}
             git push --force-with-lease origin ${TARGET_BRANCH}
             \`\`\`"
           fi

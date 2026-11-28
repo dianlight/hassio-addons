@@ -253,7 +253,7 @@ Setting this option to `release`, `prerelease`, or `develop` enables automatic u
 - `none`: No automatic updates (default)
 - `release`: Stable releases only
 - `prerelease`: Beta/pre-release versions
-- `develop`: Development versions (experimental, use with caution; not available in release builds)
+- `develop`: Development versions (experimental, use with caution; devrelease builds only, never stable releases)
 
 ⚠️ **Important**: When you select `release`, `prerelease`, or `develop`, SRAT updates are downloaded and installed automatically. These updates are persistent and stored in the add-on's data directory.
 
