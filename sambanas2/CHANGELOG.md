@@ -8,6 +8,7 @@
 
 ### 🐛 Bug Fixes
 
+- Restored `develop` as a valid `srat_update_channel` on devrelease builds and kept it across master rebases; stable releases still strip the option.
 - Binary self-upgrade now accepts 4-part versions (`YYYY.MM.DD.PATCH`), so staged SRAT binaries are no longer rejected as invalid. Resolves [dianlight/hassio-addons#819](https://github.com/dianlight/hassio-addons/issues/819).
 - Stale `bashio` API caches are no longer baked into the image and are flushed at startup, so ingress port and addon options are read live from Supervisor. Resolves [dianlight/hassio-addons#818](https://github.com/dianlight/hassio-addons/issues/818).
 - Fixed `init-smbd` failing at startup when bashio's supervisor cache directory (`/tmp/.bashio`) did not exist: the directory is now created before the first bashio call, and a failed hostname lookup falls back to `homeassistant` instead of aborting certificate generation.
