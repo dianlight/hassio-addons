@@ -17,11 +17,9 @@ on:
         description: "Target devrelease branch (e.g. devrelease/sambanas2). Empty = all devrelease/* branches."
         required: false
         default: ""
-  # NOTE: anomalyco/opencode/github only supports issue_comment /
-  # pull_request_review_comment events ("Unsupported event type: push" and
-  # "Unsupported event type: issues"), so out-of-addon auto-resolve runs via
-  # the opencode CLI (`opencode run`) in the same rebase job below — no
-  # second trigger needed (GITHUB_TOKEN events don't re-trigger workflows).
+  # Out-of-addon auto-resolve uses the OpenCode modelselect v2 action in the
+  # same rebase job below. It installs OpenCode 2 and runs headlessly, so no
+  # second trigger is needed (GITHUB_TOKEN events don't re-trigger workflows).
 
 permissions:
   contents: write
@@ -443,8 +441,7 @@ jobs:
       # Same-run auto-resolve (no second trigger): the rebase step above left
       # the workspace clean on the target branch and published conflict state
       # as step outputs. Only outside-addon conflicts are attempted, via the
-      # opencode CLI (the anomalyco/opencode/github action rejects push AND
-      # issues events, so it can never run in this workflow).
+      # OpenCode modelselect v2 action.
       - name: Mask secrets for auto-resolve
         if: steps.rebase.outputs.conflict == 'true'
         shell: bash
@@ -482,37 +479,17 @@ jobs:
           \`\`\`"
           echo "::notice::In-addon conflicts - left #${ISSUE_NUMBER} open for manual sync."
 
-      - name: Select model for auto-resolve
+      - name: Prepare auto-resolve workspace and prompt
         if: steps.rebase.outputs.conflict == 'true' && steps.rebase.outputs.outside_only == 'true'
-        id: model
-        # Model routing is external: OpenCode Zen can be fully exhausted
-        # (free tier 429 + Go monthly quota at 100%). Keep the job alive and
-        # skip the auto-resolve instead of failing on quota we cannot fix here.
-        continue-on-error: true
-        uses: dianlight/opencode-modelselect-action@3ec36a41d90fad0d56e0670699f960ae8d4e3eef # v1
-        with:
-          task-type: code
-          tier: auto
-          # Let a transient free-tier 429 clear instead of failing instantly.
-          max-wait-seconds: 300
-          opencode-token: ${{ secrets.OPENCODE_API_KEY }}
-
-      - name: Resolve rebase conflicts via opencode CLI
-        if: steps.rebase.outputs.conflict == 'true' && steps.rebase.outputs.outside_only == 'true' && steps.model.outputs.model != ''
+        id: prepare_auto_resolve
         env:
-          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
-          OPENCODE_MODEL: ${{ steps.model.outputs.model }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ISSUE_NUMBER: ${{ steps.rebase.outputs.issue_number }}
           RUN_ID: ${{ github.run_id }}
           SERVER_URL: ${{ github.server_url }}
           REPO: ${{ github.repository }}
-        timeout-minutes: 15
         shell: bash
         run: |
           set -uo pipefail
-          echo "::add-mask::${OPENCODE_API_KEY}"
-          echo "::add-mask::${GH_TOKEN}"
 
           git fetch origin --prune
           git checkout "${TARGET_BRANCH}"
@@ -575,37 +552,49 @@ jobs:
           print("- On ANY doubt about semantics, behavior, or intent: STOP. Do NOT push. Run `git rebase --abort` to leave the working tree clean, and explain in your final response exactly which file/hunk is doubtful and why, so the workflow can post it as an issue comment and keep the issue open for a human.")
           print("- On success, end your response with a `MERGED:` summary listing what was rebased (source SHA), which files you resolved and how (one line per file), and the verification command output.")
           PYEOF
-          echo "--- Prompt ---"
-          cat "${REBASE_TMP}/rebase-prompt.md"
+          {
+            echo "prompt<<PROMPT_EOF"
+            cat "${REBASE_TMP}/rebase-prompt.md"
+            echo "PROMPT_EOF"
+          } >> "$GITHUB_OUTPUT"
 
-          if ! command -v opencode >/dev/null; then
-            echo "opencode CLI not found, installing..."
-            curl -fsSL https://opencode.ai/install | bash
-            export PATH="${HOME}/.opencode/bin:${PATH}"
-          fi
-
-          # The agent resolves the rebase and pushes itself on success; on any
-          # doubt it must stop WITHOUT pushing. Never fail here: the verify
-          # step below decides comment/close/exit code.
-          OPENCODE_DISABLE_AUTOUPDATE="true" opencode run \
-            --model "${OPENCODE_MODEL}" \
-            --agent build \
-            "$(cat "${REBASE_TMP}/rebase-prompt.md")" 2>&1 | tee "${REBASE_TMP}/rebase-opencode.log" || true
-          echo "--- opencode run finished ---"
-          tail -n 30 "${REBASE_TMP}/rebase-opencode.log" || true
+      - name: Resolve rebase conflicts via OpenCode modelselect v2
+        if: steps.rebase.outputs.conflict == 'true' && steps.rebase.outputs.outside_only == 'true' && steps.prepare_auto_resolve.outputs.prompt != ''
+        id: opencode
+        # The agent resolves the rebase and pushes itself on success; on any
+        # doubt it must stop WITHOUT pushing. Never fail here: the verify
+        # step below decides comment/close/exit code.
+        continue-on-error: true
+        uses: dianlight/opencode-modelselect-action/github-action-v2@f1550c20e9de5ecc034f5e9c92adf77a9753368b # 1.2.0
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          task-type: code
+          tier: auto
+          auto-preference: free-first
+          agent: build
+          use_github_token: true
+          share: false
+          websearch: "false"
+          announce: "off"
+          probe-model-access: true
+          prompt: ${{ steps.prepare_auto_resolve.outputs.prompt }}
+        timeout-minutes: 15
 
       - name: Comment when no model could be selected
-        if: steps.rebase.outputs.conflict == 'true' && steps.rebase.outputs.outside_only == 'true' && steps.model.outputs.model == ''
+        if: steps.rebase.outputs.conflict == 'true' && steps.rebase.outputs.outside_only == 'true' && steps.opencode.outputs.model == ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ISSUE_NUMBER: ${{ steps.rebase.outputs.issue_number }}
           ADDON: ${{ steps.rebase.outputs.addon }}
         shell: bash
         run: |
-          gh issue comment "${ISSUE_NUMBER}" --body "Auto-resolve skipped: no OpenCode model could be selected for task-type=code (Zen free tier exhausted and Go monthly quota at 100%). No changes were attempted on \`${ADDON}\`; the issue stays open for manual sync."
+          gh issue comment "${ISSUE_NUMBER}" --body "Auto-resolve skipped: OpenCode modelselect v2 did not resolve a model for task-type=code (Zen free tier exhausted or Go quota unavailable). No changes were attempted on \`${ADDON}\`; the issue stays open for manual sync."
 
       - name: Verify auto-resolve outcome
-        if: steps.rebase.outputs.conflict == 'true' && steps.model.outputs.model != ''
+        if: steps.rebase.outputs.conflict == 'true' && steps.opencode.outputs.model != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ISSUE_NUMBER: ${{ steps.rebase.outputs.issue_number }}
