@@ -20,13 +20,22 @@
 - Mark WebSocket problem REMOVE frames as terminal so dismissed issues do not reappear (from SRAT v2026.11.0)
 - Reflect HDIdle on/off changes immediately in the UI (from SRAT v2026.11.0)
 - Harden custom-component installation against zip-slip path traversal and bound integer conversion (from SRAT v2026.11.0)
+- NTFS and exFAT partitions are now detected even without udev data, so USB partitions with no reported filesystem type no longer show an empty type and unusable mount state (from SRAT v2026.12.0)
+- Home Assistant mount ownership handling improved: share usage is derived from Supervisor, stale HA-mounted flags are cleared after unmount, and remounting unmounted HA-usage paths is allowed (from SRAT v2026.12.0)
+- Multi-mount partitions now expose per-mount actions, and addon or stale mount points are hidden when the partition is host-mounted (from SRAT v2026.12.0)
+- The Mount Point card now indicates when a share is managed by Home Assistant (from SRAT v2026.12.0)
+- Hardware enumeration no longer fails when a filesystem state cannot be read (from SRAT v2026.12.0)
+- Corrected user, settings, and problem notifications in the UI (from SRAT v2026.12.0)
+- The SMART enabled toggle now shows the active SMART backend as a tooltip (from SRAT v2026.12.0)
+- A mount event is now emitted after clearing stale Home Assistant mount rows (from SRAT v2026.12.0)
+- Repeated SMART warnings are demoted to debug and rate-limited (from SRAT v2026.12.0)
 
 ### 🏗 Chore
 
 - Update base image to v21.0.12.
 - Update HA CLI to v6.0.0.
 - Update dnspython to v2.9.2.
-- Update SRAT to [v2026.11.0](https://github.com/dianlight/srat/blob/2026.11.0/CHANGELOG.md)
+- Update SRAT to [v2026.12.0](https://github.com/dianlight/srat/blob/2026.12.0/CHANGELOG.md)
 
 ## 2026.10.2
 
