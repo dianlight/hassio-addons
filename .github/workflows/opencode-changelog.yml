@@ -5,12 +5,11 @@ name: OpenCode Changelog (sambanas2)
 # (generic over ADDON, proven on sambanas2 first). Per-addon conventions live
 # in <addon>/.changelog-style.md. This workflow keeps only orchestration:
 # triggers, model resolution, opencode execution mode, and commit-back.
-# Model is resolved via dianlight/opencode-modelselect-action (task-type: docs).
-# Auth uses OPENCODE_API_KEY (never ANTHROPIC_API_KEY).
+# Model selection and execution use dianlight/opencode-modelselect-action v2
+# (task-type: docs). Auth uses OPENCODE_API_KEY (never ANTHROPIC_API_KEY).
 #
-# NOTE: anomalyco/opencode/github only supports issue/PR/schedule/dispatch
-# events ("Unsupported event type: push"), so dispatch runs use the
-# opencode CLI directly (opencode run) via the shared script.
+# The v2 action installs OpenCode 2 and runs `opencode run`, so it works for
+# push, pull_request and manual dispatch events.
 #
 # devrelease/* push changelog maintenance is handled by docker-image-dev.yml
 # post-build (single writer, no race). This workflow covers PR feedback and
@@ -45,7 +44,7 @@ env:
   ADDON: sambanas2
 
 jobs:
-  # push + dispatch: headless CLI run (the github wrapper action rejects push).
+  # push + dispatch: headless OpenCode 2 run via the modelselect v2 action.
   changelog-push:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -66,26 +65,47 @@ jobs:
           echo "::add-mask::${{ secrets.OPENCODE_API_KEY }}"
           echo "::add-mask::${{ secrets.GITHUB_TOKEN }}"
 
-      - name: Select model
-        id: resolve
-        uses: dianlight/opencode-modelselect-action@3ec36a41d90fad0d56e0670699f960ae8d4e3eef # v1
-        with:
-          task-type: docs
-          tier: auto
-          opencode-token: ${{ secrets.OPENCODE_API_KEY }}
-
-      - name: Maintain CHANGELOG.md via shared script
+      - name: Render changelog prompt
+        id: render
         # mergerelease/* heads already had ## Unreleased stripped by
         # docker-image-dev (S2 = S1 minus U); maintain mode would re-add it.
         if: inputs.mode != 'strip-unreleased' && !startsWith(github.ref, 'refs/heads/mergerelease/')
         env:
-          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
-          OPENCODE_MODEL: ${{ steps.resolve.outputs.model }}
-          DRY_RUN: ${{ inputs.dry_run }}
-        timeout-minutes: 10
+          DRY_RUN: "true"
         shell: bash
         run: |
           bash .github/scripts/opencode-maintain-changelog.sh "$ADDON"
+          {
+            echo "prompt<<PROMPT_EOF"
+            cat ".github/tmp/changelog-prompt-${ADDON}.txt"
+            echo "PROMPT_EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Maintain CHANGELOG.md via OpenCode modelselect v2
+        if: inputs.mode != 'strip-unreleased' && !startsWith(github.ref, 'refs/heads/mergerelease/') && inputs.dry_run != 'true' && steps.render.outputs.prompt != ''
+        id: changelog
+        uses: dianlight/opencode-modelselect-action/github-action-v2@f1550c20e9de5ecc034f5e9c92adf77a9753368b # 1.2.0
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          task-type: docs
+          tier: auto
+          auto-preference: free-first
+          agent: build
+          use_github_token: true
+          share: false
+          websearch: "false"
+          announce: "off"
+          probe-model-access: true
+          prompt: ${{ steps.render.outputs.prompt }}
+        timeout-minutes: 10
+
+      - name: Normalize Thanks/Notes order (deterministic)
+        if: steps.changelog.outputs.model != ''
+        shell: bash
+        run: |
+          python3 .github/scripts/normalize_changelog_order.py sambanas2/CHANGELOG.md
 
       - name: Commit back (dispatch only)
         shell: bash
@@ -102,7 +122,7 @@ jobs:
             git pull --rebase && git push && break || sleep 10
           done
 
-  # pull_request: official action (push is the only unsupported event).
+  # pull_request: the modelselect v2 action runs headlessly on PR events.
   # mergerelease/* heads are deterministic-only (strip already done in
   # docker-image-dev): skip like the push job does for refs/heads/mergerelease/.
   # prerelease/* heads never contain ## Unreleased per <addon>/.changelog-style.md
@@ -133,16 +153,8 @@ jobs:
           echo "::add-mask::${{ secrets.OPENCODE_API_KEY }}"
           echo "::add-mask::${{ secrets.GITHUB_TOKEN }}"
 
-      - name: Select model
-        id: resolve
-        uses: dianlight/opencode-modelselect-action@3ec36a41d90fad0d56e0670699f960ae8d4e3eef # v1
-        with:
-          task-type: docs
-          tier: auto
-          opencode-token: ${{ secrets.OPENCODE_API_KEY }}
-
       # Render the shared prompt (dry-run: no edits) and append the PR-only
-      # fork rule, so the github action uses the same prompt as push runs.
+      # fork rule, so the v2 action uses the same prompt as push runs.
       - name: Render shared prompt
         id: render
         env:
@@ -157,20 +169,29 @@ jobs:
             echo "PROMPT_OUT"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Maintain CHANGELOG.md
-        # Pinned to a moving tag for bootstrap; pin to a reviewed SHA after first green run.
-        uses: anomalyco/opencode/github@77fc88c8ade8e5a620ebbe1197f3a572d29ae91a # latest
+      - name: Maintain CHANGELOG.md via OpenCode modelselect v2
+        if: steps.render.outputs.text != ''
+        id: changelog
+        uses: dianlight/opencode-modelselect-action/github-action-v2@f1550c20e9de5ecc034f5e9c92adf77a9753368b # 1.2.0
         env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          model: ${{ steps.resolve.outputs.model }}
+          task-type: docs
+          tier: auto
+          auto-preference: free-first
+          agent: build
           use_github_token: true
           # Never upload the session transcript anywhere (public repos default to share).
           share: false
+          websearch: "false"
+          announce: "off"
+          probe-model-access: true
           prompt: ${{ steps.render.outputs.text }}
 
       - name: Normalize Thanks/Notes order (deterministic)
+        # Only meaningful when the maintain step above could run.
+        if: steps.render.outputs.text != ''
         shell: bash
         run: |
           python3 .github/scripts/normalize_changelog_order.py sambanas2/CHANGELOG.md
