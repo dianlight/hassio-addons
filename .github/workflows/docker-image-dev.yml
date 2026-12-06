@@ -356,37 +356,53 @@ jobs:
           echo "decision=mergerelease" >> "$GITHUB_OUTPUT"
           echo "bumped=$BUMPED" >> "$GITHUB_OUTPUT"
           echo "Final mergerelease version: $(yq '.version' "$CONFIG_FILE")"
+          echo "final_version=$(yq '.version' "$CONFIG_FILE")" >> "$GITHUB_OUTPUT"
 
-      - name: Select model for changelog maintenance
+      - name: Render changelog prompt
         if: steps.resolve_version.outputs.decision == 'mergerelease'
-        id: changelog_model
-        uses: dianlight/opencode-modelselect-action@3ec36a41d90fad0d56e0670699f960ae8d4e3eef # v1
-        with:
-          task-type: docs
-          tier: auto
-          opencode-token: ${{ secrets.OPENCODE_API_KEY }}
+        id: changelog_prompt
+        env:
+          ADDON: ${{ needs.setup.outputs.addon_dir }}
+        shell: bash
+        run: |
+          # Shallow checkout: origin/master must exist before the prompt
+          # generator diffs origin/master...HEAD.
+          git fetch origin master
+          DRY_RUN=true bash .github/scripts/opencode-maintain-changelog.sh "$ADDON"
+          {
+            echo "prompt<<PROMPT_EOF"
+            cat ".github/tmp/changelog-prompt-${ADDON}.txt"
+            echo "PROMPT_EOF"
+          } >> "$GITHUB_OUTPUT"
 
-      - name: Maintain CHANGELOG.md via opencode (soft-fail)
-        if: steps.resolve_version.outputs.decision == 'mergerelease'
+      - name: Maintain CHANGELOG.md via OpenCode modelselect v2
+        # The v2 action installs OpenCode 2, resolves the model and fails over
+        # at runtime instead of pinning one model for the whole run.
+        if: steps.resolve_version.outputs.decision == 'mergerelease' && steps.changelog_prompt.outputs.prompt != ''
         # Hard requirement when this run bumped the version (Rule1/Rule2):
         # a published release must carry its changelog update. Un-bumped
         # runs stay soft-fail so a flaky model can't block a retry.
         continue-on-error: ${{ steps.resolve_version.outputs.bumped != 'true' }}
+        id: changelog
+        uses: dianlight/opencode-modelselect-action/github-action-v2@f1550c20e9de5ecc034f5e9c92adf77a9753368b # 1.2.0
         env:
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
-          OPENCODE_MODEL: ${{ steps.changelog_model.outputs.model }}
-          ADDON: ${{ needs.setup.outputs.addon_dir }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          task-type: docs
+          tier: auto
+          auto-preference: free-first
+          agent: build
+          use_github_token: true
+          share: false
+          websearch: "false"
+          announce: "off"
+          probe-model-access: true
+          prompt: ${{ steps.changelog_prompt.outputs.prompt }}
         timeout-minutes: 10
-        shell: bash
-        run: |
-          echo "::add-mask::${OPENCODE_API_KEY}"
-          # Shallow checkout: origin/master must exist before the script
-          # (and opencode) diff origin/master...HEAD.
-          git fetch origin master
-          bash .github/scripts/opencode-maintain-changelog.sh "$ADDON"
 
       - name: Normalize Thanks/Notes order
-        if: steps.resolve_version.outputs.decision == 'mergerelease'
+        if: steps.resolve_version.outputs.decision == 'mergerelease' && steps.changelog.outputs.model != ''
         env:
           ADDON: ${{ needs.setup.outputs.addon_dir }}
         shell: bash
@@ -394,7 +410,7 @@ jobs:
           python3 .github/scripts/normalize_changelog_order.py "${ADDON}/CHANGELOG.md"
 
       - name: Commit changelog back to devrelease (soft-fail)
-        if: steps.resolve_version.outputs.decision == 'mergerelease'
+        if: steps.resolve_version.outputs.decision == 'mergerelease' && steps.changelog.outputs.model != ''
         # Same gate as the maintain step: when this run bumped the version,
         # failing to persist the changelog must stop the release branch.
         continue-on-error: ${{ steps.resolve_version.outputs.bumped != 'true' }}
@@ -420,14 +436,37 @@ jobs:
             exit 1
           fi
 
-      - name: Strip ## Unreleased for mergerelease/beta (S2 = S1 minus U)
+      - name: Promote Unreleased to release version (deterministic)
+        # Release invariant: a versioned heading may only exist for a released
+        # version. Cutting a release promotes ## Unreleased -> ## [<version>] -
+        # <date> here (deterministic via .github/scripts/changelog_release.py).
+        # The AI maintain step only curates content under ## Unreleased and must
+        # never create versioned headings; it leaves the promote/strip/demote
+        # transitions to this script and CI.
         if: steps.resolve_version.outputs.decision == 'mergerelease'
+        shell: bash
+        run: |
+          ADDON_DIR="${{ needs.setup.outputs.addon_dir }}"
+          CHANGELOG="./${ADDON_DIR}/CHANGELOG.md"
+          VERSION="$(yq '.version' "${ADDON_DIR}/config.yaml")"
+          RELEASE_DATE="$(date +%F)"
+          echo "Promoting ## Unreleased -> ## [${VERSION}] - ${RELEASE_DATE}"
+          python3 .github/scripts/changelog_release.py "${CHANGELOG}" promote "${VERSION}" "${RELEASE_DATE}"
+
+      - name: Strip ## Unreleased for mergerelease/beta (S2 = S1 minus U)
+        # Only beta releases (versioned with -beta / -rc) strip the fresh empty
+        # ## Unreleased left by the promote step. A final (stable) release keeps
+        # the fresh empty ## Unreleased on top of the released version.
+        if: >-
+          steps.resolve_version.outputs.decision == 'mergerelease' &&
+          steps.resolve_version.outputs.final_version != '' &&
+          (contains(steps.resolve_version.outputs.final_version, '-beta') || contains(steps.resolve_version.outputs.final_version, '-rc'))
         shell: bash
         run: |
           CHANGELOG_FILE="./${{ needs.setup.outputs.addon_dir }}/CHANGELOG.md"
           if grep -q '^## Unreleased' "$CHANGELOG_FILE"; then
             awk 'BEGIN{u=0} /^## Unreleased/{u=1;next} /^## /{u=0} !u{print}' "$CHANGELOG_FILE" > "$CHANGELOG_FILE.tmp" && mv "$CHANGELOG_FILE.tmp" "$CHANGELOG_FILE"
-            echo "Stripped ## Unreleased block for mergerelease"
+            echo "Stripped ## Unreleased block for mergerelease/beta"
           else
             echo "No ## Unreleased block to strip"
           fi
