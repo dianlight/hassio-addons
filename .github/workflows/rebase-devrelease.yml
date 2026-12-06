@@ -17,11 +17,9 @@ on:
         description: "Target devrelease branch (e.g. devrelease/sambanas2). Empty = all devrelease/* branches."
         required: false
         default: ""
-  # NOTE: anomalyco/opencode/github only supports issue_comment /
-  # pull_request_review_comment events ("Unsupported event type: push" and
-  # "Unsupported event type: issues"), so out-of-addon auto-resolve runs via
-  # the opencode CLI (`opencode run`) in the same rebase job below — no
-  # second trigger needed (GITHUB_TOKEN events don't re-trigger workflows).
+  # Out-of-addon auto-resolve uses the OpenCode modelselect v2 action in the
+  # same rebase job below. It installs OpenCode 2 and runs headlessly, so no
+  # second trigger is needed (GITHUB_TOKEN events don't re-trigger workflows).
 
 permissions:
   contents: write
@@ -157,7 +155,10 @@ jobs:
 
           echo "Attempting: git rebase origin/${SOURCE_BRANCH}"
           if git rebase "origin/${SOURCE_BRANCH}"; then
-            echo "Rebase succeeded, pushing with lease..."
+            echo "Rebase succeeded, restoring devrelease-only options..."
+            ADDON="${TARGET_BRANCH#devrelease/}"
+            bash .github/scripts/apply-devrelease-overrides.sh "$ADDON"
+            echo "Pushing with lease..."
             # Workspace-local tmp (opencode CLI denies /tmp as external_directory).
             REBASE_TMP="${GITHUB_WORKSPACE}/.rebase-tmp"
             mkdir -p "${REBASE_TMP}"
@@ -226,6 +227,8 @@ jobs:
           print(f"git rebase origin/{source}")
           print(f"git push --force-with-lease origin {target}")
           print("```")
+          print("")
+          print("If the addon has `.devrelease-overrides.yaml`, run `bash .github/scripts/apply-devrelease-overrides.sh %s` before pushing to keep devrelease-only options." % addon)
           print("")
           print(f"This issue can be closed once `{target}` contains `origin/{source}`.")
           PYEOF
@@ -380,6 +383,8 @@ jobs:
           print(f"git push --force-with-lease origin {target}")
           print("```")
           print("")
+          print("If the addon has `.devrelease-overrides.yaml`, run `bash .github/scripts/apply-devrelease-overrides.sh %s` before pushing to keep devrelease-only options." % addon)
+          print("")
           print(f"This issue can be closed once `{target}` contains `origin/{source}`.")
           PYEOF
 
@@ -436,8 +441,7 @@ jobs:
       # Same-run auto-resolve (no second trigger): the rebase step above left
       # the workspace clean on the target branch and published conflict state
       # as step outputs. Only outside-addon conflicts are attempted, via the
-      # opencode CLI (the anomalyco/opencode/github action rejects push AND
-      # issues events, so it can never run in this workflow).
+      # OpenCode modelselect v2 action.
       - name: Mask secrets for auto-resolve
         if: steps.rebase.outputs.conflict == 'true'
         shell: bash
@@ -470,35 +474,22 @@ jobs:
           git rebase origin/${SOURCE_BRANCH}
           # resolve conflicts, keeping the devrelease-specific changes, then:
           git rebase --continue
+          bash .github/scripts/apply-devrelease-overrides.sh ${ADDON}
           git push --force-with-lease origin ${TARGET_BRANCH}
           \`\`\`"
           echo "::notice::In-addon conflicts - left #${ISSUE_NUMBER} open for manual sync."
 
-      - name: Select model for auto-resolve
+      - name: Prepare auto-resolve workspace and prompt
         if: steps.rebase.outputs.conflict == 'true' && steps.rebase.outputs.outside_only == 'true'
-        id: model
-        uses: dianlight/opencode-modelselect-action@3ec36a41d90fad0d56e0670699f960ae8d4e3eef # v1
-        with:
-          task-type: code
-          tier: auto
-          opencode-token: ${{ secrets.OPENCODE_API_KEY }}
-
-      - name: Resolve rebase conflicts via opencode CLI
-        if: steps.rebase.outputs.conflict == 'true' && steps.rebase.outputs.outside_only == 'true'
+        id: prepare_auto_resolve
         env:
-          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
-          OPENCODE_MODEL: ${{ steps.model.outputs.model }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ISSUE_NUMBER: ${{ steps.rebase.outputs.issue_number }}
           RUN_ID: ${{ github.run_id }}
           SERVER_URL: ${{ github.server_url }}
           REPO: ${{ github.repository }}
-        timeout-minutes: 15
         shell: bash
         run: |
           set -uo pipefail
-          echo "::add-mask::${OPENCODE_API_KEY}"
-          echo "::add-mask::${GH_TOKEN}"
 
           git fetch origin --prune
           git checkout "${TARGET_BRANCH}"
@@ -543,8 +534,9 @@ jobs:
           print(f"1. `git rebase origin/{source}` to reproduce the conflicts (workspace is already on `{target}`, reset to `origin/{target}`).")
           print(f"2. Resolve each conflicted file by understanding both sides. For generic files outside the addon directory, prefer `origin/{source}` unless that would clearly drop devrelease intent. Never invent behavior; preserve devrelease-specific changes.")
           print("3. `git add` the resolved files and `git rebase --continue` until the rebase is clean.")
-          print(f"4. Verify with `git merge-base --is-ancestor origin/{source} HEAD`.")
-          print(f"5. Only then `git push --force-with-lease origin {target}`.")
+          print(f"4. If `{addon}/.devrelease-overrides.yaml` exists, run `bash .github/scripts/apply-devrelease-overrides.sh {addon}` to restore devrelease-only options stripped by master (it commits only when the config changed).")
+          print(f"5. Verify with `git merge-base --is-ancestor origin/{source} HEAD`.")
+          print(f"6. Only then `git push --force-with-lease origin {target}`.")
           print("")
           print("FILESYSTEM SCOPE (binding):")
           print("- NEVER read from, write to, or create files under `/tmp` (the tool sandbox denies it as external_directory and the run fails).")
@@ -560,27 +552,49 @@ jobs:
           print("- On ANY doubt about semantics, behavior, or intent: STOP. Do NOT push. Run `git rebase --abort` to leave the working tree clean, and explain in your final response exactly which file/hunk is doubtful and why, so the workflow can post it as an issue comment and keep the issue open for a human.")
           print("- On success, end your response with a `MERGED:` summary listing what was rebased (source SHA), which files you resolved and how (one line per file), and the verification command output.")
           PYEOF
-          echo "--- Prompt ---"
-          cat "${REBASE_TMP}/rebase-prompt.md"
+          {
+            echo "prompt<<PROMPT_EOF"
+            cat "${REBASE_TMP}/rebase-prompt.md"
+            echo "PROMPT_EOF"
+          } >> "$GITHUB_OUTPUT"
 
-          if ! command -v opencode >/dev/null; then
-            echo "opencode CLI not found, installing..."
-            curl -fsSL https://opencode.ai/install | bash
-            export PATH="${HOME}/.opencode/bin:${PATH}"
-          fi
+      - name: Resolve rebase conflicts via OpenCode modelselect v2
+        if: steps.rebase.outputs.conflict == 'true' && steps.rebase.outputs.outside_only == 'true' && steps.prepare_auto_resolve.outputs.prompt != ''
+        id: opencode
+        # The agent resolves the rebase and pushes itself on success; on any
+        # doubt it must stop WITHOUT pushing. Never fail here: the verify
+        # step below decides comment/close/exit code.
+        continue-on-error: true
+        uses: dianlight/opencode-modelselect-action/github-action-v2@f1550c20e9de5ecc034f5e9c92adf77a9753368b # 1.2.0
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          task-type: code
+          tier: auto
+          auto-preference: free-first
+          agent: build
+          use_github_token: true
+          share: false
+          websearch: "false"
+          announce: "off"
+          probe-model-access: true
+          prompt: ${{ steps.prepare_auto_resolve.outputs.prompt }}
+        timeout-minutes: 15
 
-          # The agent resolves the rebase and pushes itself on success; on any
-          # doubt it must stop WITHOUT pushing. Never fail here: the verify
-          # step below decides comment/close/exit code.
-          OPENCODE_DISABLE_AUTOUPDATE="true" opencode run \
-            --model "${OPENCODE_MODEL}" \
-            --agent build \
-            "$(cat "${REBASE_TMP}/rebase-prompt.md")" 2>&1 | tee "${REBASE_TMP}/rebase-opencode.log" || true
-          echo "--- opencode run finished ---"
-          tail -n 30 "${REBASE_TMP}/rebase-opencode.log" || true
+      - name: Comment when no model could be selected
+        if: steps.rebase.outputs.conflict == 'true' && steps.rebase.outputs.outside_only == 'true' && steps.opencode.outputs.model == ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ steps.rebase.outputs.issue_number }}
+          ADDON: ${{ steps.rebase.outputs.addon }}
+        shell: bash
+        run: |
+          gh issue comment "${ISSUE_NUMBER}" --body "Auto-resolve skipped: OpenCode modelselect v2 did not resolve a model for task-type=code (Zen free tier exhausted or Go quota unavailable). No changes were attempted on \`${ADDON}\`; the issue stays open for manual sync."
 
       - name: Verify auto-resolve outcome
-        if: steps.rebase.outputs.conflict == 'true'
+        if: steps.rebase.outputs.conflict == 'true' && steps.opencode.outputs.model != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ISSUE_NUMBER: ${{ steps.rebase.outputs.issue_number }}
@@ -636,6 +650,7 @@ jobs:
             git rebase origin/${SOURCE_BRANCH}
             # resolve conflicts, keeping the devrelease-specific changes, then:
             git rebase --continue
+            bash .github/scripts/apply-devrelease-overrides.sh ${ADDON}
             git push --force-with-lease origin ${TARGET_BRANCH}
             \`\`\`"
           fi
