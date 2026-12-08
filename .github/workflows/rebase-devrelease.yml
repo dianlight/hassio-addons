@@ -45,6 +45,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MANUAL_TARGET: ${{ inputs.target }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          SERVER_URL: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
         shell: bash
         run: |
           set -euo pipefail
@@ -96,6 +99,95 @@ jobs:
               MATRIX="[]"
               echo "matrix=${MATRIX}" >> "$GITHUB_OUTPUT"
             fi
+          fi
+
+          # Deprecated add-ons must never be rebased. Read the addon config
+          # from the source branch; nested addon configs are out of scope.
+          if [ "${SKIP}" != "true" ] && [ "${MATRIX}" != "[]" ]; then
+            CONFIG_LABEL="rebase-config-missing"
+            LABEL_READY=false
+            ensure_config_label() {
+              if [ "${LABEL_READY}" = "false" ]; then
+                gh label create "${CONFIG_LABEL}" \
+                  --description "Devrelease rebase skipped because the addon config is missing or unreadable" \
+                  --color "D93F0B" 2>/dev/null || true
+                LABEL_READY=true
+              fi
+            }
+            report_missing_config() {
+              local branch="$1"
+              local addon="$2"
+              local detail="$3"
+              ensure_config_label
+              local title="Rebase config missing: ${branch} has no readable config on ${SOURCE}"
+              local body
+              body=$(printf 'The automatic rebase of "%s" was skipped because the addon config could not be read from "%s".\n\n- Reason: %s\n- Addon: "%s"\n- Checked paths: "%s/config.yaml", "%s/config.json"\n- Source ref: "%s"\n- Run: %s/%s/actions/runs/%s\n\nNested configs (for example "addon-plex/plex/config.yaml") are out of scope. Add a top-level config or remove the stale "devrelease" branch, then rerun the workflow.\n' "${branch}" "${SOURCE}" "${detail}" "${addon}" "${addon}" "${addon}" "${SOURCE}" "${SERVER_URL}" "${REPO}" "${RUN_ID}")
+              local existing
+              existing=$(gh issue list \
+                --label "${CONFIG_LABEL}" \
+                --state open \
+                --search "${title} in:title" \
+                --json number \
+                --jq '.[0].number // empty')
+              if [ -n "${existing}" ]; then
+                echo "::notice::Open config-missing issue #${existing} already exists for '${branch}'."
+                gh issue comment "${existing}" --body "${body}"
+              else
+                local url
+                url=$(gh issue create --title "${title}" --label "${CONFIG_LABEL}" --body "${body}")
+                echo "Created: ${url}"
+              fi
+            }
+
+            FILTERED="[]"
+            while IFS= read -r BRANCH; do
+              [ -z "${BRANCH}" ] && continue
+              ADDON="${BRANCH#devrelease/}"
+              CONFIG_PATH=""
+              for CANDIDATE in "${ADDON}/config.yaml" "${ADDON}/config.json"; do
+                FILE_TYPE=$(gh api "repos/${{ github.repository }}/contents/${CANDIDATE}?ref=${SOURCE}" --jq '.type' 2>/dev/null || true)
+                if [ "${FILE_TYPE}" = "file" ]; then
+                  CONFIG_PATH="${CANDIDATE}"
+                  break
+                fi
+              done
+
+              if [ -z "${CONFIG_PATH}" ]; then
+                echo "::warning::Skipping '${BRANCH}' - no top-level config on '${SOURCE}'."
+                report_missing_config "${BRANCH}" "${ADDON}" "No top-level config.yaml or config.json on the source branch for ${ADDON}."
+                continue
+              fi
+
+              CONFIG_B64=$(gh api "repos/${{ github.repository }}/contents/${CONFIG_PATH}?ref=${SOURCE}" --jq '.content' 2>/dev/null || true)
+              CONFIG_CONTENT=$(printf '%s' "${CONFIG_B64}" | base64 --decode 2>/dev/null || true)
+              if [ -z "${CONFIG_CONTENT}" ]; then
+                echo "::warning::Skipping '${BRANCH}' - '${CONFIG_PATH}' could not be decoded."
+                report_missing_config "${BRANCH}" "${ADDON}" "Found ${CONFIG_PATH} but its contents could not be decoded."
+                continue
+              fi
+
+              if [ "${CONFIG_PATH}" = "${ADDON}/config.json" ]; then
+                if ! printf '%s\n' "${CONFIG_CONTENT}" | jq -e . >/dev/null 2>&1; then
+                  echo "::warning::Skipping '${BRANCH}' - '${CONFIG_PATH}' is not valid JSON."
+                  report_missing_config "${BRANCH}" "${ADDON}" "Found ${CONFIG_PATH} but it is not valid JSON."
+                  continue
+                fi
+                STAGE=$(printf '%s\n' "${CONFIG_CONTENT}" | jq -r '.stage // empty' 2>/dev/null || true)
+              else
+                STAGE=$(printf '%s\n' "${CONFIG_CONTENT}" | python3 -c 'import sys; vals=[l.split(":",1)[1].split("#",1)[0].strip() for l in sys.stdin if l.lstrip().startswith("stage:")]; v=vals[0] if vals else ""; print(v.strip(chr(34)+chr(39)))' 2>/dev/null || true)
+              fi
+
+              if [ "${STAGE}" = "deprecated" ]; then
+                echo "Skipping '${BRANCH}' - '${ADDON}' is marked deprecated on '${SOURCE}'."
+                continue
+              fi
+
+              FILTERED=$(printf '%s\n' "${FILTERED}" | jq --arg b "${BRANCH}" '. + [$b]')
+            done < <(printf '%s\n' "${MATRIX}" | jq -r '.[]')
+
+            MATRIX="${FILTERED}"
+            echo "matrix=${MATRIX}" >> "$GITHUB_OUTPUT"
+            echo "Targets after config filter: ${MATRIX}"
           fi
           echo "skip=${SKIP}" >> "$GITHUB_OUTPUT"
 
