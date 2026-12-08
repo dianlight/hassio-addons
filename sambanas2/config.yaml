@@ -1,6 +1,6 @@
 ---
 name: Samba NAS2
-version: 2026.10.1
+version: 2026.12.0
 slug: sambanas2
 description: Expose Home Assistant disc with SMB/CIFS
 url: https://github.com/dianlight/hassio-addons/tree/master/sambanas2
@@ -18,12 +18,14 @@ ports:
   5357/tcp: 5357
   443/udp: 443
   445/tcp: 445
+  139/tcp: 139
 ports_description:
   3000/tcp: Web interface
   3702/udp: WS Discovery for auto-discovery in Home Assistant
   5357/tcp: Wsdapi interface
   443/udp: SMB over QUIC
   445/tcp: SMB/CIFS
+  139/tcp: Netbios
 ingress: true
 ingress_port: 0 # For add-ons on host network
 ingress_entry: index.html
