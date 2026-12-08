@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Mark the BeSim add-on as deprecated and abandoned because marketplace solutions work better.
+- Add deprecation notices to the README and usage documentation.
+
 ## 0.0.3
 
 ###  ✨ Features

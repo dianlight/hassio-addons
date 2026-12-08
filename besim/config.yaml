@@ -66,5 +66,5 @@ panel_icon: mdi:thermostat
 panel_title: BeSIM Control
 panel_admin: true
 # network
-stage: experimental
+stage: deprecated
 watchdog: http://[HOST]:[PORT:8080]/

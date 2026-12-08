@@ -1,5 +1,9 @@
 # Home Assistant Add-on: BeSIM
 
+## Deprecated
+
+This add-on is deprecated and abandoned because marketplace solutions work better. No further updates or support are provided. Use a marketplace solution instead.
+
 ## ![#f03c15](https://via.placeholder.com/15/f03c15/f03c15.png) Important Note ![#f03c15](https://via.placeholder.com/15/f03c15/f03c15.png)
 
 This addon has been designed, built and tested to work with HAOS (Homeassistant Operating System). The use in other types of installations is not recommended or supported

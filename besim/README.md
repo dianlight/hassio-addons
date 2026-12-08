@@ -2,6 +2,10 @@
 
 A simulator for the cloud server the BeSMART thermostat/wifi box connects to.
 
+## Deprecated
+
+This add-on is deprecated and abandoned because marketplace solutions work better. No further updates or support are provided. Use a marketplace solution instead.
+
 ![Supports aarch64 Architecture][aarch64-shield] ![Supports amd64 Architecture][amd64-shield] <!--![Supports armv7 Architecture][armv7-shield] -->
 
 
