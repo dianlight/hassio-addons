@@ -1,4 +1,4 @@
-ARG BUILD_FROM=ghcr.io/hassio-addons/base:21.1.1
+ARG BUILD_FROM=ghcr.io/hassio-addons/base:21.1.1@sha256:862209aff748649e600fc995449849739edc9777e28ffd0b24cf37bc4f39e9fd
 ARG BUILD_DATE=""
 ARG BUILD_DESCRIPTION=""
 ARG BUILD_NAME=""
@@ -6,7 +6,7 @@ ARG BUILD_REF=""
 ARG BUILD_REPOSITORY="dianlight/hassio-addons"
 ARG BUILD_VERSION=""
 ARG SAMBA_VERSION=distribution
-ARG HA_CLI_VERSION=6.0.0
+ARG HA_CLI_VERSION=6.1.1
 
 # QUIC Builder Stage (only if SAMBA_VERSION is not "distribution")
 # hadolint ignore=DL3006
@@ -159,7 +159,7 @@ ENV \
 
 # Setup base
 ARG BUILD_ARCH=amd64
-ARG HA_CLI_VERSION=6.0.0
+ARG HA_CLI_VERSION=6.1.1
 ARG SRAT_VERSION=2026.12.0
 ARG SAMBA_VERSION=distribution
 ARG SMARTMONTOOLS_SDK_VERSION=8.0.2-pre.541

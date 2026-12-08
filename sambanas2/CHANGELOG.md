@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## [2026.12.0] - 2026-12-05
+## [2026.12.1] - 2026-12-08
 
 ### ✨ Features
 
@@ -416,4 +416,5 @@ If you are pulling the image directly (outside of HA Supervisor), update your im
 
 
 [docs]: https://github.com/dianlight/hassio-addons/blob/master/sambanas2/DOCS.md
+
 
