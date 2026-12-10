@@ -109,6 +109,7 @@ jobs:
             ensure_config_label() {
               if [ "${LABEL_READY}" = "false" ]; then
                 gh label create "${CONFIG_LABEL}" \
+                  --repo "${REPO}" \
                   --description "Devrelease rebase skipped because the addon config is missing or unreadable" \
                   --color "D93F0B" 2>/dev/null || true
                 LABEL_READY=true
@@ -124,6 +125,7 @@ jobs:
               body=$(printf 'The automatic rebase of "%s" was skipped because the addon config could not be read from "%s".\n\n- Reason: %s\n- Addon: "%s"\n- Checked paths: "%s/config.yaml", "%s/config.json"\n- Source ref: "%s"\n- Run: %s/%s/actions/runs/%s\n\nNested configs (for example "addon-plex/plex/config.yaml") are out of scope. Add a top-level config or remove the stale "devrelease" branch, then rerun the workflow.\n' "${branch}" "${SOURCE}" "${detail}" "${addon}" "${addon}" "${addon}" "${SOURCE}" "${SERVER_URL}" "${REPO}" "${RUN_ID}")
               local existing
               existing=$(gh issue list \
+                --repo "${REPO}" \
                 --label "${CONFIG_LABEL}" \
                 --state open \
                 --search "${title} in:title" \
@@ -131,10 +133,10 @@ jobs:
                 --jq '.[0].number // empty')
               if [ -n "${existing}" ]; then
                 echo "::notice::Open config-missing issue #${existing} already exists for '${branch}'."
-                gh issue comment "${existing}" --body "${body}"
+                gh issue comment "${existing}" --repo "${REPO}" --body "${body}"
               else
                 local url
-                url=$(gh issue create --title "${title}" --label "${CONFIG_LABEL}" --body "${body}")
+                url=$(gh issue create --repo "${REPO}" --title "${title}" --label "${CONFIG_LABEL}" --body "${body}")
                 echo "Created: ${url}"
               fi
             }
