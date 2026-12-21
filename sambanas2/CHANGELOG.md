@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### 🏗 Chore
+
+- Update base image to v22.0.0.
+- Update HA CLI to v6.2.0.
+- Update SRAT to [v2026.12.2](https://github.com/dianlight/srat/blob/2026.12.2/CHANGELOG.md)
+
+## [2026.12.0] - 2026-12-05
+
 ### ✨ Features
 
 - Compatibility with Home Assistant 2026.11 native USB disk mounting, so newly attached USB volumes are detected and managed (from SRAT v2026.11.0)
@@ -32,10 +40,10 @@
 
 ### 🏗 Chore
 
-- Update base image to v22.0.0.
-- Update HA CLI to v6.2.0.
+- Update base image to v21.1.1.
+- Update HA CLI to v6.0.0.
 - Update dnspython to v2.9.2.
-- Update SRAT to [v2026.12.2](https://github.com/dianlight/srat/blob/2026.12.2/CHANGELOG.md)
+- Update SRAT to [v2026.12.0](https://github.com/dianlight/srat/blob/2026.12.0/CHANGELOG.md)
 
 ## 2026.10.2
 
@@ -414,4 +422,3 @@ If you are pulling the image directly (outside of HA Supervisor), update your im
 
 
 [docs]: https://github.com/dianlight/hassio-addons/blob/master/sambanas2/DOCS.md
-
