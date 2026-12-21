@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [2026.12.1] - 2026-12-21
+
 ### ✨ Features
 
 - Share subfolders (Lab): a share can expose a folder inside its volume instead of the whole volume, so one volume can host several shares with separate users (from SRAT v2026.12.2, [dianlight/srat#184](https://github.com/dianlight/srat/issues/184))
@@ -432,3 +434,4 @@ If you are pulling the image directly (outside of HA Supervisor), update your im
 
 
 [docs]: https://github.com/dianlight/hassio-addons/blob/master/sambanas2/DOCS.md
+
