@@ -35,7 +35,7 @@
 - Update base image to v22.0.0.
 - Update HA CLI to v6.2.0.
 - Update dnspython to v2.9.2.
-- Update SRAT to [v2026.12.0](https://github.com/dianlight/srat/blob/2026.12.0/CHANGELOG.md)
+- Update SRAT to [v2026.12.2](https://github.com/dianlight/srat/blob/2026.12.2/CHANGELOG.md)
 
 ## 2026.10.2
 
