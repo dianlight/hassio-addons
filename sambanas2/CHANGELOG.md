@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+## [2026.12.1] - 2026-12-25
+
+### ✨ Features
+
+- Share subfolders (Lab): a share can expose a folder inside its volume instead of the whole volume, so one volume can host several shares with separate users (from SRAT v2026.12.2, [dianlight/srat#184](https://github.com/dianlight/srat/issues/184))
+
+### 🐛 Bug Fixes
+
+- Compatibility mode now re-enables the NetBIOS (NBT) transport on Samba 4.23+, restoring port 139 for legacy clients (from SRAT v2026.12.2, [dianlight/srat#1724](https://github.com/dianlight/srat/issues/1724))
+- Auto filesystem type is now resolved before mounting, and nil Supervisor mount fields are guarded to prevent crashes (from SRAT v2026.12.2)
+- Duplicate share name conflicts are surfaced in the share edit dialog instead of failing silently (from SRAT v2026.12.2)
+
+### 🏗 Chore
+
+- Update base image to v22.0.0 (Alpine 3.25.1).
+- Update HA CLI to v6.2.0.
+- Update SRAT to [v2026.12.2](https://github.com/dianlight/srat/blob/2026.12.2/CHANGELOG.md)
+
 ## [2026.12.0] - 2026-12-05
 
 ### ✨ Features
