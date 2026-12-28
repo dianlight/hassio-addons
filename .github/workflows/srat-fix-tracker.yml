@@ -51,6 +51,23 @@ jobs:
             printf '%s' "$1" | sed -e 's/^v//'
           }
 
+          curl_with_retry() {
+            # $1 = URL; retry transient failures such as HTTP 503 from raw.githubusercontent.com.
+            local url="$1"
+            if ! curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors "$url"; then
+              echo "ERROR: failed to fetch ${url} after retries" >&2
+              return 1
+            fi
+          }
+
+          require_value() {
+            # $1 = value, $2 = description; never act on an empty channel version.
+            if [ -z "$1" ]; then
+              echo "ERROR: could not determine ${2}; aborting." >&2
+              return 1
+            fi
+          }
+
           issue_text() {
             # $1 = issue number in MAIN_REPO -> body + all comment bodies.
             {
@@ -61,14 +78,28 @@ jobs:
 
           srat_docker_arg() {
             # $1 = repo (owner/name), $2 = branch -> SRAT_VERSION from Dockerfile.
-            curl -fsSL "https://raw.githubusercontent.com/$1/$2/${ADDON_DIR}/Dockerfile" \
-              | grep -m1 '^ARG SRAT_VERSION=' | cut -d= -f2- | tr -d '"\r' | xargs
+            local url="https://raw.githubusercontent.com/$1/$2/${ADDON_DIR}/Dockerfile"
+            local content val
+            content=$(curl_with_retry "$url") || {
+              echo "ERROR: failed to fetch ${url}" >&2
+              return 1
+            }
+            val=$(printf '%s\n' "$content" | awk -F= '/^ARG SRAT_VERSION=/ {print $2; exit}' | tr -d '"\r' | xargs || true)
+            require_value "$val" "SRAT_VERSION from ${url}" || return 1
+            printf '%s' "$val"
           }
 
           addon_config_version() {
             # $1 = repo (owner/name), $2 = branch -> version from config.yaml.
-            curl -fsSL "https://raw.githubusercontent.com/$1/$2/${ADDON_DIR}/config.yaml" \
-              | grep -m1 '^version:' | sed -e 's/^version:[[:space:]]*//' | tr -d '"\r' | xargs
+            local url="https://raw.githubusercontent.com/$1/$2/${ADDON_DIR}/config.yaml"
+            local content val
+            content=$(curl_with_retry "$url") || {
+              echo "ERROR: failed to fetch ${url}" >&2
+              return 1
+            }
+            val=$(printf '%s\n' "$content" | awk '/^version:/ {sub(/^version:[[:space:]]*/, ""); print; exit}' | tr -d '"\r' | xargs || true)
+            require_value "$val" "version from ${url}" || return 1
+            printf '%s' "$val"
           }
 
           find_fix_release() {
@@ -91,7 +122,7 @@ jobs:
                 printf '%s\t%s\t%s\n' "$tag" "$prerelease" "$url"
                 return 0
               fi
-              changelog=$(curl -fsSL "https://raw.githubusercontent.com/${SRAT_REPO}/${tag}/CHANGELOG.md" 2>/dev/null || true)
+              changelog=$(curl_with_retry "https://raw.githubusercontent.com/${SRAT_REPO}/${tag}/CHANGELOG.md" 2>/dev/null || true)
               if [ -n "$changelog" ] && printf '%s' "$changelog" | grep -qE "$pattern"; then
                 printf '%s\t%s\t%s\n' "$tag" "$prerelease" "$url"
                 return 0
@@ -102,12 +133,14 @@ jobs:
           }
 
           echo "Fetching stable channel versions (master of ${MAIN_REPO})..."
-          STABLE_SRAT=$(norm_ver "$(srat_docker_arg "$MAIN_REPO" "master")")
+          STABLE_SRAT_RAW=$(srat_docker_arg "$MAIN_REPO" "master")
+          STABLE_SRAT=$(norm_ver "$STABLE_SRAT_RAW")
           STABLE_VER=$(addon_config_version "$MAIN_REPO" "master")
           echo "Stable: addon ${STABLE_VER} with SRAT ${STABLE_SRAT}"
 
           echo "Fetching beta channel versions (master of ${BETA_REPO})..."
-          BETA_SRAT=$(norm_ver "$(srat_docker_arg "$BETA_REPO" "master")")
+          BETA_SRAT_RAW=$(srat_docker_arg "$BETA_REPO" "master")
+          BETA_SRAT=$(norm_ver "$BETA_SRAT_RAW")
           BETA_VER=$(addon_config_version "$BETA_REPO" "master")
           echo "Beta: addon ${BETA_VER} with SRAT ${BETA_SRAT}"
 
